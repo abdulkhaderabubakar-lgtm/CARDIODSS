@@ -1,0 +1,6 @@
+{
+  "name": "CardioDSS",
+  "description": "AI-powered 10-year cardiovascular disease risk predictor with SHAP-style feature attribution and evidence-grounded clinical guideline assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

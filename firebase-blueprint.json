@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "PatientCase": {
+      "title": "PatientCase",
+      "description": "A saved Framingham cardiovascular risk evaluation snapshot belonging to an authenticated clinician.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the clinician who saved the case.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Short clinical identifier for the case (e.g., 62M · SBP 164).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "patient": {
+          "type": "object",
+          "description": "Map of the 15 Framingham numeric patient features."
+        },
+        "probability": {
+          "type": "number",
+          "description": "Calibrated 10-year CHD risk probability between 0 and 1."
+        },
+        "riskTier": {
+          "type": "string",
+          "description": "Clinical risk classification tier.",
+          "enum": ["Low Risk", "Moderate Risk", "High Risk"]
+        },
+        "topDriverSummary": {
+          "type": "string",
+          "description": "Primary SHAP feature attribution driver summary.",
+          "maxLength": 240
+        },
+        "clinicianNote": {
+          "type": "string",
+          "description": "Primary clinical summary or follow-up assessment note.",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the case was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the case was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "label",
+        "patient",
+        "probability",
+        "riskTier",
+        "topDriverSummary",
+        "clinicianNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CaseProgressNote": {
+      "title": "CaseProgressNote",
+      "description": "A timestamped clinical progress or follow-up note attached to a saved PatientCase.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the note author matching parent case ownerId.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "caseId": {
+          "type": "string",
+          "description": "Parent PatientCase document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Clinical note category.",
+          "enum": ["Assessment", "Medication Plan", "Lifestyle Goal", "Follow-Up"]
+        },
+        "content": {
+          "type": "string",
+          "description": "Clinical note body text.",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was created."
+        }
+      },
+      "required": ["ownerId", "caseId", "category", "content", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/patientCases/{caseId}": {
+      "schema": { "$ref": "#/entities/PatientCase" },
+      "description": "Saved patient cardiovascular risk evaluations scoped strictly to ownerId."
+    },
+    "/patientCases/{caseId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CaseProgressNote" },
+      "description": "Longitudinal clinician progress notes scoped to parent patientCases/{caseId} owner."
+    }
+  }
+}

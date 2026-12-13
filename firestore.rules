@@ -1,0 +1,142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPatientMap(p) {
+      return p is map
+        && p.keys().hasAll([
+          'male', 'age', 'education', 'currentSmoker', 'cigsPerDay',
+          'BPMeds', 'prevalentStroke', 'prevalentHyp', 'diabetes',
+          'totChol', 'sysBP', 'diaBP', 'BMI', 'heartRate', 'glucose'
+        ])
+        && p.keys().hasOnly([
+          'male', 'age', 'education', 'currentSmoker', 'cigsPerDay',
+          'BPMeds', 'prevalentStroke', 'prevalentHyp', 'diabetes',
+          'totChol', 'sysBP', 'diaBP', 'BMI', 'heartRate', 'glucose'
+        ])
+        && p.male is number && (p.male == 0 || p.male == 1)
+        && p.age is number && p.age >= 18 && p.age <= 120
+        && p.education is number && p.education >= 1 && p.education <= 4
+        && p.currentSmoker is number && (p.currentSmoker == 0 || p.currentSmoker == 1)
+        && p.cigsPerDay is number && p.cigsPerDay >= 0 && p.cigsPerDay <= 100
+        && p.BPMeds is number && (p.BPMeds == 0 || p.BPMeds == 1)
+        && p.prevalentStroke is number && (p.prevalentStroke == 0 || p.prevalentStroke == 1)
+        && p.prevalentHyp is number && (p.prevalentHyp == 0 || p.prevalentHyp == 1)
+        && p.diabetes is number && (p.diabetes == 0 || p.diabetes == 1)
+        && p.totChol is number && p.totChol >= 50 && p.totChol <= 800
+        && p.sysBP is number && p.sysBP >= 60 && p.sysBP <= 300
+        && p.diaBP is number && p.diaBP >= 30 && p.diaBP <= 200
+        && p.BMI is number && p.BMI >= 10 && p.BMI <= 80
+        && p.heartRate is number && p.heartRate >= 30 && p.heartRate <= 220
+        && p.glucose is number && p.glucose >= 20 && p.glucose <= 800;
+    }
+
+    function isValidPatientCase(data) {
+      return data.keys().hasAll([
+          'ownerId', 'label', 'patient', 'probability', 'riskTier',
+          'topDriverSummary', 'clinicianNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'label', 'patient', 'probability', 'riskTier',
+          'topDriverSummary', 'clinicianNote', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
+        && isValidPatientMap(data.patient)
+        && data.probability is number && data.probability >= 0 && data.probability <= 1
+        && data.riskTier in ['Low Risk', 'Moderate Risk', 'High Risk']
+        && data.topDriverSummary is string && data.topDriverSummary.size() <= 240
+        && data.clinicianNote is string && data.clinicianNote.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCaseProgressNote(data, caseId) {
+      return data.keys().hasAll(['ownerId', 'caseId', 'category', 'content', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'caseId', 'category', 'content', 'createdAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.caseId is string && data.caseId == caseId
+        && data.category in ['Assessment', 'Medication Plan', 'Lifestyle Goal', 'Follow-Up']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
+    match /patientCases/{caseId} {
+      allow get: if isSignedIn() && isValidId(caseId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(caseId)
+        && isValidPatientCase(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(caseId)
+        && isValidPatientCase(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'patient', 'probability', 'riskTier',
+          'topDriverSummary', 'clinicianNote', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(caseId) && existing().ownerId == request.auth.uid;
+
+      match /notes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidId(caseId)
+          && isValidId(noteId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+        allow create: if isSignedIn()
+          && isValidId(caseId)
+          && isValidId(noteId)
+          && isValidCaseProgressNote(incoming(), caseId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/patientCases/$(caseId))
+          && get(/databases/$(database)/documents/patientCases/$(caseId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn()
+          && isValidId(caseId)
+          && isValidId(noteId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/patientCases/$(caseId))
+          && get(/databases/$(database)/documents/patientCases/$(caseId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}
